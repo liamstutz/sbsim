@@ -46,18 +46,18 @@ class ElectricityEnergyCostTest(parameterized.TestCase):
           3.2,
       ),
       (
-          'offpeak_holiday',
+          'partialpeak_to_peak',
           pd.Timestamp('2022-05-31 11:00-7'),
           pd.Timestamp('2022-05-31 13:00-7'),
           20000.0,
-          7.2,
+          7.6,  # 20 kWh each at 18 and 20 cents per kWh.
       ),
       (
-          'offpeak_holiday_negative',
+          'partialpeak_to_peak_negative',
           pd.Timestamp('2022-05-31 11:00-7'),
           pd.Timestamp('2022-05-31 13:00-7'),
           -20000.0,
-          7.2,
+          7.6,  # 20 kWh each at 18 and 20 cents per kWh.
       ),
   ])
   def test_cost(self, start_time, end_time, energy_rate, expected_cost):
@@ -107,6 +107,30 @@ class ElectricityEnergyCostTest(parameterized.TestCase):
         ),
         places=4,
     )
+
+  def test_cost_crosses_peak_boundary_within_one_hour(self):
+    model = electricity_energy_cost.ElectricityEnergyCost()
+    start = pd.Timestamp('2021-06-03 11:45')
+    end = pd.Timestamp('2021-06-03 12:15')
+    # 5 kWh at 18 cents and 5 kWh at 20 cents.
+    self.assertAlmostEqual(model.cost(start, end, -20000.0), 1.90)
+
+  def test_cost_crosses_into_weekend(self):
+    model = electricity_energy_cost.ElectricityEnergyCost(
+        weekday_energy_prices=[10.0] * 24, weekend_energy_prices=[30.0] * 24
+    )
+    start = pd.Timestamp('2021-06-04 23:30')
+    end = pd.Timestamp('2021-06-05 00:30')
+    self.assertAlmostEqual(model.cost(start, end, 1000.0), 0.20)
+
+  def test_carbon_skips_missing_spring_hour(self):
+    model = electricity_energy_cost.ElectricityEnergyCost(
+        carbon_emission_rates=[100.0 * hour for hour in range(24)]
+    )
+    start = pd.Timestamp('2021-03-14 01:30', tz='America/Los_Angeles')
+    end = pd.Timestamp('2021-03-14 03:30', tz='America/Los_Angeles')
+    # Half a MWh in each of hours 1 and 3. Hour 2 does not occur.
+    self.assertAlmostEqual(model.carbon(start, end, 1e6), 200.0)
 
   def test_invalid_weekday_energy_prices(self):
     with self.assertRaises(ValueError):
