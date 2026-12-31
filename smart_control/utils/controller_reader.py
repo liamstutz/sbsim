@@ -4,7 +4,7 @@ import glob
 import operator
 import os
 import re
-from typing import Callable, Mapping, Sequence, TypeVar, Union
+from typing import Callable, Iterator, Mapping, Sequence, TypeVar, Union
 
 from absl import logging
 import gin
@@ -17,6 +17,28 @@ from smart_control.utils import constants
 from smart_control.utils import reader_lib
 
 T = TypeVar('T')
+
+
+def _read_records(path: str) -> Iterator[bytes]:
+  """Yields complete records with the writer's four-byte size prefix."""
+  with open(path, 'rb') as stream:
+    while True:
+      prefix = stream.read(4)
+      if not prefix:
+        return
+      if len(prefix) != 4:
+        raise ValueError(
+            f'Truncated record size in {path}: expected 4 bytes, got'
+            f' {len(prefix)}.'
+        )
+      size = int.from_bytes(prefix, byteorder='little')
+      payload = stream.read(size)
+      if len(payload) != size:
+        raise ValueError(
+            f'Truncated record payload in {path}: expected {size} bytes,'
+            f' got {len(payload)}.'
+        )
+      yield payload
 
 
 @gin.configurable
@@ -177,21 +199,7 @@ class ProtoReader(reader_lib.BaseReader):
   ) -> Sequence[T]:
     """Reads a proto which has byte size preceding the message."""
 
-    messages = []
-    with open(full_path, 'rb') as f:
-      while True:
-        # Read size as a varint
-        size_bytes = f.read(4)
-        if not size_bytes:
-          break
-        size = int.from_bytes(size_bytes, byteorder='little')
-
-        # Read serialized data of the protobuf
-        serialized_data = f.read(size)
-
-        # Deserialize and create protobuf message
-        messages.append(from_string_func(serialized_data))
-    return messages
+    return [from_string_func(data) for data in _read_records(full_path)]
 
   def read_normalization_info(
       self,
@@ -202,24 +210,16 @@ class ProtoReader(reader_lib.BaseReader):
     """Reads variable normalization info from .pbtxt."""
     filepath = os.path.join(self._input_dir, constants.NORMALIZATION_FILENAME)
     normalization_info = {}
-    with open(filepath, 'rb') as f:
-      while True:
-        # Read size as a varint
-        size_bytes = f.read(4)
-        if not size_bytes:
-          break
-        size = int.from_bytes(size_bytes, byteorder='little')
-
-        # Read serialized data of the protobuf
-        serialized_data = f.read(size)
-        variable = (
-            smart_control_normalization_pb2.ContinuousVariableInfo().FromString(
-                serialized_data
-            )
-        )
-        if reader_lib.VariableId(variable.id) in normalization_info:
-          raise ValueError(f'Duplicate entry for variable {variable.id} found.')
-        normalization_info[reader_lib.VariableId(variable.id)] = variable
+    for data in _read_records(filepath):
+      variable = (
+          smart_control_normalization_pb2.ContinuousVariableInfo.FromString(
+              data
+          )
+      )
+      key = reader_lib.VariableId(variable.id)
+      if key in normalization_info:
+        raise ValueError(f'Duplicate entry for variable {variable.id} found.')
+      normalization_info[key] = variable
     return normalization_info
 
 

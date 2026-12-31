@@ -9,6 +9,7 @@ import pandas as pd
 from smart_control.proto import smart_control_building_pb2
 from smart_control.proto import smart_control_normalization_pb2
 from smart_control.proto import smart_control_reward_pb2
+from smart_control.utils import constants
 from smart_control.utils import controller_reader
 from smart_control.utils import controller_writer
 from smart_control.utils import conversion_utils
@@ -350,6 +351,40 @@ class ControllerReadWriteTest(absltest.TestCase):
     reward_infos_expected = [reward_info[1] for reward_info in reward_infos[1:]]
     self.assertLen(reward_infos_read, 2)
     self.assertListEqual(reward_infos_read, reward_infos_expected)
+
+  def test_truncated_record_size_after_valid_message(self):
+    working_dir = self.create_tempdir()
+    writer = controller_writer.ProtoWriter(working_dir)
+    writer.write_device_infos(self._get_device_infos())
+    path = os.path.join(working_dir, constants.DEVICE_INFO_PREFIX)
+    with open(path, 'ab') as stream:
+      stream.write(b'\x00\x00')
+
+    with self.assertRaisesRegex(ValueError, 'Truncated.*size'):
+      controller_reader.ProtoReader(working_dir).read_device_infos()
+
+  def test_truncated_normalization_record_with_valid_prefix(self):
+    working_dir = self.create_tempdir()
+    variable = smart_control_normalization_pb2.ContinuousVariableInfo(
+        id='temperature'
+    )
+    payload = variable.SerializeToString()
+    path = os.path.join(working_dir, constants.NORMALIZATION_FILENAME)
+    with open(path, 'wb') as stream:
+      stream.write((len(payload) + 5).to_bytes(4, 'little'))
+      stream.write(payload)
+
+    with self.assertRaisesRegex(ValueError, 'Truncated.*payload'):
+      controller_reader.ProtoReader(working_dir).read_normalization_info()
+
+  def test_zero_length_record_is_not_eof(self):
+    working_dir = self.create_tempdir()
+    devices = [DeviceInfo(), DeviceInfo(device_id='meter')]
+    controller_writer.ProtoWriter(working_dir).write_device_infos(devices)
+
+    self.assertEqual(
+        controller_reader.ProtoReader(working_dir).read_device_infos(), devices
+    )
 
   def test_read_write_normalization_info(self):
     working_dir = self.create_tempdir()
