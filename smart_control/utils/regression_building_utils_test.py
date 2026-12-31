@@ -107,6 +107,39 @@ class RegressionBuildingUtilsTest(absltest.TestCase):
     self.assertListEqual(expected_input_indices, input_indices)
     self.assertListEqual(expected_output_indices, output_indices)
 
+  def test_matching_indices_with_no_valid_outputs(self):
+    times = pd.date_range('2021-12-30', periods=2, freq='5min')
+    inputs = pd.DataFrame({'a': [1, 2]}, index=times)
+    for outputs in (inputs.iloc[:0], inputs * float('nan')):
+      self.assertEqual(
+          regression_building_utils.get_matching_indexes(
+              inputs, outputs, pd.Timedelta(minutes=5)
+          ),
+          ([], []),
+      )
+
+  def test_matching_indices_with_one_remaining_output(self):
+    times = pd.date_range('2021-12-30', periods=3, freq='5min')
+    inputs = pd.DataFrame({'a': [1, 2, 3]}, index=times)
+    outputs = pd.DataFrame({'b': [None, 4]}, index=times[1:])
+    self.assertEqual(
+        regression_building_utils.get_matching_indexes(
+            inputs, outputs, pd.Timedelta(minutes=5)
+        ),
+        ([times[1]], [times[2]]),
+    )
+
+  def test_matching_indices_when_outputs_end_before_inputs(self):
+    times = pd.date_range('2021-12-30', periods=5, freq='5min')
+    inputs = pd.DataFrame({'a': [1, 2]}, index=times[[0, 4]])
+    outputs = pd.DataFrame({'b': [3, 4, 5]}, index=times[1:4])
+    self.assertEqual(
+        regression_building_utils.get_matching_indexes(
+            inputs, outputs, pd.Timedelta(minutes=5)
+        ),
+        ([times[0]], [times[1]]),
+    )
+
   def test_get_feature_map(self):
     req_ts = pd.Timestamp('2021-01-12 00:00+0')
     res_ts = pd.Timestamp('2021-01-12 00:10+0')

@@ -354,8 +354,8 @@ def get_matching_indexes(
 ) -> Tuple[Sequence[pd.Timestamp], Sequence[pd.Timestamp]]:
   """Matches input and output DataFrames, offset by one timestep.
 
-  Both input and output dataframes have timestamp indexes, that are
-  separated by step_interval. If t1 - t0 = time_interval, then the
+  Both dataframes have chronological timestamp indexes. Match each input
+  to the first later output within step_interval. For a regular series, the
   resultant indexes will be:
     input   output
     t0      t1
@@ -372,32 +372,19 @@ def get_matching_indexes(
     matched input and output indices
   """
 
-  raw_input_sequence = raw_input_sequence.dropna()
-  raw_output_sequence = raw_output_sequence.dropna()
+  inputs = raw_input_sequence.dropna().index
+  outputs = raw_output_sequence.dropna().index
+  if inputs.empty or outputs.empty:
+    return [], []
 
-  input_deque = collections.deque(list(raw_input_sequence.index))
-  output_deque = collections.deque(list(raw_output_sequence.index))
-
-  input_indexes = []
-  output_indexes = []
-
-  ts_output = output_deque.popleft()
-  while len(input_deque) and len(output_deque):
-    ts_input = input_deque.popleft()
-    while ts_output <= ts_input:
-      ts_output = output_deque.popleft()
-    if ts_output - ts_input <= step_interval:
-      input_indexes.append(ts_input)
-      output_indexes.append(ts_output)
-
-  if len(output_indexes) != len(input_indexes):
-    raise ValueError(
-        'Mismatch in matched input and output index lengths: '
-        f'input_indexes={len(input_indexes)}, '
-        f'output_indexes={len(output_indexes)}. '
-        'Matching logic failed to produce equal-length sequences.'
-    )
-  return input_indexes, output_indexes
+  # Find the first strictly later observation for each input. Ignore inputs
+  # at or beyond the final output before using the positions as indices.
+  positions = outputs.searchsorted(inputs, side='right')
+  available = positions < len(outputs)
+  inputs = inputs[available]
+  matched = outputs.take(positions[available])
+  within_step = matched - inputs <= step_interval
+  return inputs[within_step].tolist(), matched[within_step].tolist()
 
 
 def get_reward_info_sequence(
