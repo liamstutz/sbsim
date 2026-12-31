@@ -277,6 +277,37 @@ class EnergyUtilsTest(parameterized.TestCase):
     self.assertAlmostEqual(143500.0, power, places=4)
 
   @parameterized.named_parameters(
+      ('system_off', 8.0, 0, 0),
+      ('secondary_circulating', 8.0, 0, 2),
+      ('zero_design_flow', 0.0, 1, 1),
+  )
+  def test_no_primary_flow_produces_no_heat(
+      self, primary_design_flow, boilers, pumps
+  ):
+    power = energy_utils.get_water_heating_energy_rate_primary_secondary(
+        design_primary_boiler_flow_rate=primary_design_flow,
+        design_secondary_boiler_flow_rate=10.0,
+        boiler_outlet_temperature=131.0,
+        return_water_temperature=90.0,
+        num_active_boilers=boilers,
+        num_active_secondary_pumps=pumps,
+        avg_secondary_pump_speed_percentage=35,
+    )
+    self.assertEqual(power, 0.0)
+
+  def test_no_primary_flow_still_checks_secondary_flow(self):
+    with self.assertRaisesRegex(ValueError, 'Secondary flow rate'):
+      energy_utils.get_water_heating_energy_rate_primary_secondary(
+          design_primary_boiler_flow_rate=8.0,
+          design_secondary_boiler_flow_rate=-10.0,
+          boiler_outlet_temperature=131.0,
+          return_water_temperature=90.0,
+          num_active_boilers=0,
+          num_active_secondary_pumps=1,
+          avg_secondary_pump_speed_percentage=35,
+      )
+
+  @parameterized.named_parameters(
       ('invalid_primary', -8.0, 10.0), ('invalid_secondary', 8.0, -10.0)
   )
   def test_get_water_heating_energy_rate_primary_secondary_invalid(

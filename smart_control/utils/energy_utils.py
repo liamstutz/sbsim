@@ -567,7 +567,7 @@ def get_water_heating_energy_rate_primary_secondary(
     avg_secondary_pump_speed_percentage: Pecentage [0 - 100] opf sec. pumps.
 
   Returns:
-    Heating energy rate in BTU/hr.
+    Heating energy rate in BTU/hr, or zero if there is no primary flow.
 
   Raises:
     ValueError if either primary_ or secondary_flow_rate are negative.
@@ -585,6 +585,11 @@ def get_water_heating_energy_rate_primary_secondary(
   )
   if secondary_flow_rate < 0.0:
     raise ValueError('Secondary flow rate must be non-negative.')
+
+  # Without primary circulation the boilers transfer no heat, even when
+  # secondary pumps are running. There is no return flow to blend.
+  if primary_flow_rate == 0.0:
+    return 0.0
 
   diff_flow_rate = primary_flow_rate - secondary_flow_rate
 
