@@ -77,6 +77,13 @@ from smart_control.utils import conversion_utils
 _HOUR_SEC = 3600.0
 
 
+def _normalize_penalty(actual: float, maximum: float) -> float:
+  """A free or emissions-free interval incurs no corresponding penalty."""
+  if maximum == 0.0 and actual == 0.0:
+    return 0.0
+  return actual / maximum
+
+
 @gin.configurable()
 class SetpointEnergyCarbonRegretFunction(
     BaseSetpointEnergyCarbonRewardFunction
@@ -239,16 +246,18 @@ class SetpointEnergyCarbonRegretFunction(
     combined_energy_cost = (
         actual_electricity_energy_cost + actual_natural_gas_energy_cost
     )
-    normalized_energy_cost = combined_energy_cost / (
-        max_electricity_energy_cost + max_natural_gas_energy_cost
+    normalized_energy_cost = _normalize_penalty(
+        combined_energy_cost,
+        max_electricity_energy_cost + max_natural_gas_energy_cost,
     )
 
     combined_carbon_emission = (
         actual_electricity_carbon_emission + actual_natural_gas_carbon_emission
     )
 
-    normalized_carbon_emission = combined_carbon_emission / (
-        max_electricity_carbon_emission + max_natural_gas_carbon_emission
+    normalized_carbon_emission = _normalize_penalty(
+        combined_carbon_emission,
+        max_electricity_carbon_emission + max_natural_gas_carbon_emission,
     )
 
     response.carbon_emitted = combined_carbon_emission

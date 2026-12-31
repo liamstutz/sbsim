@@ -194,11 +194,30 @@ class SetpointEnergyCarbonRegretTest(parameterized.TestCase):
     )
     self.assertAlmostEqual(expected_carbon_emitted, response.carbon_emitted, 4)
 
+  @parameterized.named_parameters(
+      ('free_energy', 0.0, 0.01, 0.0, 0.5275),
+      ('zero_emissions', 0.05, 0.0, 0.5275, 0.0),
+      ('both_zero', 0.0, 0.0, 0.0, 0.0),
+  )
+  def test_zero_rate_schedule(
+      self, price, emissions, expected_cost, expected_carbon
+  ):
+    reward_fn = self._get_test_reward_function(price=price, emissions=emissions)
+    response = reward_fn.compute_reward(self._get_test_reward_info())
+
+    self.assertAlmostEqual(response.normalized_energy_cost, expected_cost)
+    self.assertAlmostEqual(response.normalized_carbon_emission, expected_carbon)
+    self.assertAlmostEqual(
+        response.agent_reward_value, -(expected_cost + expected_carbon) / 3
+    )
+
   def _get_test_reward_function(
       self,
       productivity_weight=1.0,
       energy_cost_weight=1.0,
       carbon_emission_weight=1.0,
+      price=0.05,
+      emissions=0.01,
   ):
     max_productivity_personhour_usd = 500.0
     min_productivity_personhour_usd = 150.0
@@ -208,8 +227,8 @@ class SetpointEnergyCarbonRegretTest(parameterized.TestCase):
 
     max_electricity_rate = 10000.0
     max_natural_gas_rate = 10000.0
-    electricity_energy_cost = TestEnergyCost(0.05, 0.01)
-    natural_gas_energy_cost = TestEnergyCost(0.05, 0.01)
+    electricity_energy_cost = TestEnergyCost(price, emissions)
+    natural_gas_energy_cost = TestEnergyCost(price, emissions)
 
     return setpoint_energy_carbon_regret.SetpointEnergyCarbonRegretFunction(
         max_productivity_personhour_usd=max_productivity_personhour_usd,
