@@ -53,6 +53,8 @@ def get_humidity_ratio(
 ) -> Sequence[float]:
   """Returns the humidity ratio of moist air.
 
+  Input sequences are paired by position, independent of index labels.
+
   Source: Thermodynamik, (1992), Hans Dieter Baehr, 8. Auflage, Springer Verlag
   Gleichung 5.26, p. 215
 
@@ -71,19 +73,18 @@ def get_humidity_ratio(
     )
 
   # Sanity-check each RH and pressure using numpy
-  humidities_array = np.array(relative_humidities)
+  humidities_array = np.asarray(relative_humidities, dtype=float)
   if np.any((humidities_array <= 0.0) | (humidities_array > 1.0)):
     raise ValueError('Relative humidities must be in the range (0, 1].')
 
-  pressures_array = np.array(pressures)
+  pressures_array = np.asarray(pressures, dtype=float)
   if np.any(pressures_array <= 0.0):
     raise ValueError('Pressures must be greater than 0 (bar).')
 
-  psat = [p / 1000.0 for p in get_water_vapor_partial_pressure(temps)]
-  return [
-      0.622 * psat[i] / (pressures[i] / relative_humidities[i] - psat[i])
-      for i in range(len(temps))
-  ]
+  psat = np.asarray(get_water_vapor_partial_pressure(temps)) / 1000.0
+  if humidities_array.ndim != 1 or pressures_array.ndim != 1 or psat.ndim != 1:
+    raise ValueError('Weather observations must be one-dimensional.')
+  return (0.622 * psat / (pressures_array / humidities_array - psat)).tolist()
 
 
 def get_air_conditioning_energy_rate(
@@ -95,6 +96,8 @@ def get_air_conditioning_energy_rate(
     ambient_pressures: Sequence[float],
 ) -> Sequence[float]:
   """Returns the energy rate for heating/cooling moist outside air.
+
+  Input sequences are paired by position, independent of index labels.
 
   Source: Thermodynamik, (1992), Hans Dieter Baehr, 8. Auflage, Springer Verlag
   Beispiel 5.6, p. 219
@@ -134,15 +137,18 @@ def get_air_conditioning_energy_rate(
       relative_humidities=outside_relative_humidities,
       pressures=ambient_pressures,
   )
-  return [
-      air_flow_rates[i]
-      * (
-          constants.AIR_HEAT_CAPACITY
-          + x[i] * constants.WATER_VAPOR_HEAT_CAPACITY
-      )
-      * (supply_temps[i] - outside_temps[i])
-      for i in range(len(air_flow_rates))
-  ]
+  flow = np.asarray(air_flow_rates, dtype=float)
+  supply = np.asarray(supply_temps, dtype=float)
+  outside = np.asarray(outside_temps, dtype=float)
+  if flow.ndim != 1 or supply.ndim != 1:
+    raise ValueError(
+        'Air flow and supply temperatures must be one-dimensional.'
+    )
+  capacity = (
+      constants.AIR_HEAT_CAPACITY
+      + np.asarray(x) * constants.WATER_VAPOR_HEAT_CAPACITY
+  )
+  return (flow * capacity * (supply - outside)).tolist()
 
 
 def get_fan_power(

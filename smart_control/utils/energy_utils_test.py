@@ -2,6 +2,8 @@
 
 from absl.testing import absltest
 from absl.testing import parameterized
+import numpy as np
+import pandas as pd
 
 from smart_control.utils import energy_utils
 
@@ -63,6 +65,78 @@ class EnergyUtilsTest(parameterized.TestCase):
       energy_utils.get_humidity_ratio(
           temps=[293], relative_humidities=[0.6], pressures=[invalid_pressure]
       )
+
+  def test_humidity_ratio_uses_observation_order(self):
+    labels = [1, 0]
+    actual = energy_utils.get_humidity_ratio(
+        [293, 303],
+        pd.Series([0.6, 0.9], index=labels),
+        pd.Series([1.02, 1.01], index=labels),
+    )
+    expected = [
+        0.622 * 0.023385 / (1.02 / 0.6 - 0.023385),
+        0.622 * 0.042452 / (1.01 / 0.9 - 0.042452),
+    ]
+    np.testing.assert_allclose(actual, expected)
+
+  def test_unsigned_temperature_drop_is_cooling(self):
+    power = energy_utils.get_air_conditioning_energy_rate(
+        air_flow_rates=[0.2],
+        outside_temps=np.array([303], dtype=np.uint16),
+        outside_relative_humidities=[0.6],
+        supply_temps=np.array([290], dtype=np.uint16),
+        ambient_pressures=[1.01],
+    )
+    self.assertLess(power[0], 0.0)
+
+  def test_air_conditioning_energy_after_filtering_weather(self):
+    # A filtered frame can have gaps in the original integer index.
+    data = pd.DataFrame({
+        'flow': [0.0, 0.17, 0.20],
+        'outside': [0, 288, 305],
+        'humidity': [0, 0.75, 0.60],
+        'supply': [0, 298, 290],
+        'pressure': [0, 1.025, 1.01],
+    })
+    data = data[data.flow > 0]
+    power = energy_utils.get_air_conditioning_energy_rate(
+        air_flow_rates=data.flow,
+        outside_temps=data.outside,
+        outside_relative_humidities=data.humidity,
+        supply_temps=data.supply,
+        ambient_pressures=data.pressure,
+    )
+    expected = [
+        energy_utils.get_air_conditioning_energy_rate(
+            air_flow_rates=[row.flow],
+            outside_temps=[row.outside],
+            outside_relative_humidities=[row.humidity],
+            supply_temps=[row.supply],
+            ambient_pressures=[row.pressure],
+        )[0]
+        for row in data.itertuples()
+    ]
+    self.assertIsInstance(power, list)
+    np.testing.assert_allclose(power, expected)
+
+  @parameterized.parameters(
+      'air_flow_rates',
+      'outside_temps',
+      'outside_relative_humidities',
+      'supply_temps',
+      'ambient_pressures',
+  )
+  def test_air_conditioning_rejects_outer_broadcast(self, column):
+    rows = dict(
+        air_flow_rates=[0.17, 0.20],
+        outside_temps=[288, 305],
+        outside_relative_humidities=[0.75, 0.60],
+        supply_temps=[298, 290],
+        ambient_pressures=[1.025, 1.01],
+    )
+    rows[column] = np.asarray(rows[column])[:, None]
+    with self.assertRaises(ValueError):
+      energy_utils.get_air_conditioning_energy_rate(**rows)
 
   def test_get_air_conditioning_energy_rate(self):
     power = energy_utils.get_air_conditioning_energy_rate(
