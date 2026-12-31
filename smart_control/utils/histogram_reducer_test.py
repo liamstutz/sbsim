@@ -203,6 +203,31 @@ class HistogramReducerTest(parameterized.TestCase):
         rs.reduced_sequence, expected_reduced_sequence
     )
 
+  @parameterized.parameters(False, True)
+  def test_repeated_index_keeps_each_observation(self, normalize):
+    response = self._get_test_observation_response(
+        ['A', 'B'], ['m0', 'm0'], [70.0, 72.0]
+    )
+    reducer = histogram_reducer.HistogramReducer(
+        histogram_parameters_tuples=[('m0', np.array([70.0, 72.0]))],
+        reader=TestReader([response]),
+        normalize_reduce=normalize,
+    )
+    observations = pd.DataFrame(
+        {
+            'timestamp': [1, 2, 3],
+            ('A', 'm0'): [65.0, 72.0, np.nan],
+            ('B', 'm0'): [70.0, 74.0, 71.0],
+        },
+        index=pd.Index([0, 0, 1], name='sample'),
+    )
+    result = reducer.reduce(observations).reduced_sequence
+    expected = observations[['timestamp']].copy()
+    count = 1.0 if normalize else 2.0
+    expected[('m0', 'h_70.00')] = np.array([count, 0, 1], dtype=np.float32)
+    expected[('m0', 'h_72.00')] = np.array([0, count, 0], dtype=np.float32)
+    pd.testing.assert_frame_equal(result, expected)
+
   def test_get_clipped_histogram_clipped(self):
     test_array = np.array([
         68.5,

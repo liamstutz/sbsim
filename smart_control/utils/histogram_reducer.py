@@ -407,18 +407,22 @@ class HistogramReducer(BaseReducer):
       # Now compute the histogram
       if reduced_feature_columns:
         columns_indexes = [(reduced_feature, f"h_{v:.2f}") for v in bins]
-        df = pd.DataFrame(columns=columns_indexes)
-        for idx, row in observation_sequence.iterrows():
-          # Convert all the measurements of the same feature into an array.
-          measurements = np.array(row[reduced_feature_columns])
-
-          chist = get_clipped_histogram(
-              measurements=measurements, bins=bins, clip=True
-          )
-          df.loc[idx] = chist
-          if self._normalize_reduce:
-            df.loc[idx] /= np.sum(chist)
-        reduced_feature_dfs.append(df)
+        # Build by position. Assigning with df.loc[idx] overwrites earlier
+        # observations when two rows share an index label.
+        measurements = observation_sequence[reduced_feature_columns].to_numpy()
+        counts = np.empty((len(measurements), len(bins)), dtype=np.float32)
+        for i, row in enumerate(measurements):
+          counts[i] = get_clipped_histogram(row, bins)
+        if self._normalize_reduce:
+          totals = counts.sum(axis=1, keepdims=True)
+          counts /= np.where(totals == 0, np.nan, totals)
+        reduced_feature_dfs.append(
+            pd.DataFrame(
+                counts,
+                index=observation_sequence.index,
+                columns=columns_indexes,
+            )
+        )
     return reduced_feature_dfs
 
   def reduce(self, observation_sequence: pd.DataFrame) -> BaseReducedSequence:
