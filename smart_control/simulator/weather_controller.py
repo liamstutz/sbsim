@@ -204,12 +204,22 @@ class ReplayWeatherController(BaseWeatherController):
       csv_filepath: Path to local weather CSV file.
 
     Returns:
-      Pandas dataframe of weather data.
+      Pandas dataframe of weather data in chronological order.
+
+    Raises:
+      ValueError: If no readings are present or a timestamp is missing.
     """
     df = pd.read_csv(csv_filepath)
     df = df.drop(columns=['Unnamed: 0'], errors='ignore')
 
     df['Time'] = pd.to_datetime(df['Time'], utc=True)
+
+    if df.empty or df['Time'].isna().any():
+      raise ValueError('Expected nonempty weather data with valid timestamps.')
+    # np.interp requires increasing times. Keep equal-time readings in file
+    # order and use the sorted endpoints for subsequent range checks.
+    if not df['Time'].is_monotonic_increasing:
+      df = df.sort_values('Time', kind='stable')
 
     df.index = (df['Time'] - _EPOCH).dt.total_seconds()
     df.index.name = 'SecondsSinceEpoch'
@@ -219,12 +229,12 @@ class ReplayWeatherController(BaseWeatherController):
   @property
   def min_time(self) -> pd.Timestamp:
     """Earliest timestamp in the weather data."""
-    return min(self.weather_df['Time'])
+    return self.weather_df['Time'].iloc[0]
 
   @property
   def max_time(self) -> pd.Timestamp:
     """Latest timestamp in the weather data."""
-    return max(self.weather_df['Time'])
+    return self.weather_df['Time'].iloc[-1]
 
   @property
   def times_in_seconds(self) -> pd.Index:

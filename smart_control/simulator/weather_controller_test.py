@@ -1,5 +1,6 @@
 """Tests for weather_controller."""
 
+import io
 import math
 import os
 
@@ -132,6 +133,27 @@ class ReplayWeatherControllerTest(parameterized.TestCase):
     self.controller = weather_controller.ReplayWeatherController(
         local_weather_path=data_path, convection_coefficient=10.0
     )
+
+  def test_out_of_order_readings(self):
+    csv = io.StringIO(
+        'Time,TempF,Humidity\n'
+        '20230701-0200,68,80\n'
+        '20230701-0000,32,20\n'
+        '20230701-0100,50,40\n'
+    )
+    controller = weather_controller.ReplayWeatherController(csv)
+    self.assertTrue(controller.times_in_seconds.is_monotonic_increasing)
+    self.assertEqual(controller.min_time, pd.Timestamp('2023-07-01 00:00Z'))
+    self.assertEqual(controller.max_time, pd.Timestamp('2023-07-01 02:00Z'))
+    time = pd.Timestamp('2023-07-01 00:30Z')
+    self.assertAlmostEqual(controller.get_current_temp(time), 278.15)
+    self.assertAlmostEqual(controller.get_current_humidity(time), 30.0)
+
+  @parameterized.parameters('', '20230701-0000,32,20\n,50,40\n')
+  def test_missing_times(self, rows):
+    csv = io.StringIO('Time,TempF,Humidity\n' + rows)
+    with self.assertRaisesRegex(ValueError, 'timestamp'):
+      weather_controller.ReplayWeatherController(csv)
 
   def test_replay_weather_controller(self):
     temp = self.controller.get_current_temp(
