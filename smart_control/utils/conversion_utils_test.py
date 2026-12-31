@@ -116,6 +116,20 @@ class ConversionUtilsTest(parameterized.TestCase):
         expected_radian,
     )
 
+  @parameterized.parameters((0.0, -2000.0, 1.0), (1000.0, -1000.0, 1.0))
+  def test_cooling_counts_as_consumption_per_air_handler(
+      self, heating_rate, cooling_rate, expected_kwh
+  ):
+    reward_info = smart_control_reward_pb2.RewardInfo()
+    reward_info.end_timestamp.seconds = 1800
+    for name, rate in [('heater', heating_rate), ('cooler', cooling_rate)]:
+      handler = reward_info.air_handler_reward_infos[name]
+      handler.air_conditioning_electrical_energy_rate = rate
+
+    energy = conversion_utils.get_reward_info_energy_use(reward_info)
+
+    self.assertAlmostEqual(energy['air_handler_air_conditioning'], expected_kwh)
+
   def test_get_reward_info_energy_use(self):
     dt = 300
     start_time = pd.Timestamp('2021-05-03 12:13:00-5')

@@ -212,12 +212,13 @@ def get_reward_info_energy_use(
         * dt
         * _WATT_SECONDS_KWH
     )
+    # Cooling has a negative thermal rate, but consumes electricity just
+    # like heating. Match the reward calculation before summing handlers.
+    ac_rate = reward_info.air_handler_reward_infos[
+        air_handler_id
+    ].air_conditioning_electrical_energy_rate
     energy_use['air_handler_air_conditioning'] += (
-        reward_info.air_handler_reward_infos[
-            air_handler_id
-        ].air_conditioning_electrical_energy_rate
-        * dt
-        * _WATT_SECONDS_KWH
+        abs(ac_rate) * dt * _WATT_SECONDS_KWH
     )
 
   for boiler_id in reward_info.boiler_reward_infos:
