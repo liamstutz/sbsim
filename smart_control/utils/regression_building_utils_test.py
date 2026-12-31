@@ -66,6 +66,45 @@ class RegressionBuildingUtilsTest(absltest.TestCase):
     action_tuples = regression_building_utils.get_action_tuples(action_response)
     self.assertSetEqual({('action', device_id, setpoint_name)}, action_tuples)
 
+  def test_get_action_map_rejected_first(self):
+    response = self._get_test_action_response(
+        '2021-01-12 00:01',
+        'd0',
+        's0',
+        101.0,
+        '2021-01-12 00:05',
+        smart_control_building_pb2.SingleActionResponse.REJECTED_INVALID_DEVICE,
+    )
+    actions = regression_building_utils.get_action_map(response)
+    self.assertTrue(pd.isna(actions[('action', 'd0', 's0')]))
+
+  def test_rejected_action_does_not_replace_accepted_value(self):
+    response = self._get_test_action_response(
+        '2021-01-12 00:01',
+        'd0',
+        's0',
+        101.0,
+        '2021-01-12 00:05',
+        smart_control_building_pb2.SingleActionResponse.ACCEPTED,
+    )
+    rejected = response.single_action_responses.add()
+    rejected.request.device_id = 'd1'
+    rejected.request.setpoint_name = 's1'
+    rejected.response_type = (
+        smart_control_building_pb2.SingleActionResponse.REJECTED_INVALID_SETTING
+    )
+
+    accepted_key = ('action', 'd0', 's0')
+    rejected_key = ('action', 'd1', 's1')
+    actions = regression_building_utils.get_action_map(response)
+    self.assertEqual(actions[accepted_key], 101.0)
+    self.assertTrue(pd.isna(actions[rejected_key]))
+    sequence = regression_building_utils.get_action_sequence(
+        [response], {accepted_key, rejected_key}
+    )
+    self.assertEqual(sequence[accepted_key].iloc[0], 101.0)
+    self.assertTrue(pd.isna(sequence[rejected_key].iloc[0]))
+
   def test_get_matching_indices(self):
     raw_input_sequence = pd.DataFrame(
         {'a': [1, 2, 3, 4, 5], 'b': [2, 2, 2, 2, 2]},

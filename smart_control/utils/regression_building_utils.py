@@ -249,19 +249,12 @@ def get_action_map(
   action_map[_TIMESTAMP] = timestamp
 
   for single_action_response in action_response.single_action_responses:
-    if (
-        single_action_response.response_type
-        == smart_control_building_pb2.SingleActionResponse.ACCEPTED
-    ):
-      request = single_action_response.request
-
-      action_map[(_ACTION_PREFIX, request.device_id, request.setpoint_name)] = (
-          request.continuous_value
-      )
+    request = single_action_response.request
+    key = (_ACTION_PREFIX, request.device_id, request.setpoint_name)
+    if single_action_response.response_type == _ActionResponseType.ACCEPTED:
+      action_map[key] = request.continuous_value
     else:
-      action_map[(_ACTION_PREFIX, request.device_id, request.setpoint_name)] = (
-          np.nan
-      )
+      action_map[key] = np.nan
 
   return action_map
 
