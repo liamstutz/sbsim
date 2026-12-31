@@ -147,11 +147,13 @@ def get_observation_sequence(
       + sorted(feature_tuples)
   )
 
-  dfs = []
-  for index, observation_response in enumerate(observation_responses):
-    feature_map = get_feature_map(observation_response, time_zone, n_hod, n_dow)
-    dfs.append(pd.DataFrame(feature_map, columns=cols, index=[index]))
-  return pd.concat(dfs)
+  return pd.DataFrame(
+      (
+          get_feature_map(response, time_zone, n_hod, n_dow)
+          for response in observation_responses
+      ),
+      columns=cols,
+  )
 
 
 def get_feature_map(

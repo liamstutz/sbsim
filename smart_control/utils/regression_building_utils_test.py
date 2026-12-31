@@ -152,6 +152,50 @@ class RegressionBuildingUtilsTest(absltest.TestCase):
           feature_map[key], expected_feature_map[key], places=7
       )
 
+  def test_empty_observation_sequence_keeps_requested_columns(self):
+    sequence = regression_building_utils.get_observation_sequence(
+        [], {('b', 'temp'), ('a', 'flow')}, n_hod=1, n_dow=1
+    )
+    self.assertTrue(sequence.empty)
+    self.assertListEqual(
+        sequence.columns.tolist(),
+        [
+            'timestamp',
+            ('hod', 'cos_000'),
+            ('hod', 'sin_000'),
+            ('dow', 'cos_000'),
+            ('dow', 'sin_000'),
+            ('a', 'flow'),
+            ('b', 'temp'),
+        ],
+    )
+
+  def test_observation_sequence_keeps_missing_rows_and_selected_features(self):
+    times = pd.date_range('2024-01-01', periods=3, freq='5min', tz='UTC')
+    responses = [
+        self._get_test_observation_response(
+            request_timestamp=ts,
+            response_timestamp=ts,
+            device_id=device,
+            measurement_name='temp',
+            value=291.5,
+            observation_valid=valid,
+        )
+        for ts, device, valid in zip(
+            times, ['a', 'b', 'a'], [False, True, True]
+        )
+    ]
+    frame = regression_building_utils.get_observation_sequence(
+        responses, {('a', 'temp')}, time_zone='US/Pacific'
+    )
+    self.assertListEqual(frame.index.tolist(), [0, 1, 2])
+    self.assertListEqual(
+        frame['timestamp'].tolist(), times.tz_convert('US/Pacific').tolist()
+    )
+    self.assertNotIn(('b', 'temp'), frame)
+    self.assertTrue(frame[('a', 'temp')].iloc[:2].isna().all())
+    self.assertEqual(frame[('a', 'temp')].iloc[2], 291.5)
+
   def test_get_observation_sequence(self):
     req_ts = pd.Timestamp('2021-01-12 00:00')
     res_ts = pd.Timestamp('2021-01-12 00:10')
